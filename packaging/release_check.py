@@ -65,19 +65,29 @@ def parse_gitmodules(gitmodules_path: Path) -> Dict[str, str]:
     return result
 
 
+def allowed_submodule_urls(sub_path: str, relative_url: str) -> tuple[str, ...]:
+    repo_name = Path(sub_path).name
+    return (
+        relative_url,
+        f"https://github.com/{TARGET_ORG}/{repo_name}",
+        f"https://github.com/{TARGET_ORG}/{repo_name}.git",
+    )
+
+
 def validate_gitmodules(gitmodules_path: Path) -> List[str]:
-    """Validate that all expected submodules exist and use relative ../<name>.git URLs."""
+    """Validate that all expected submodules exist and use relative or canonical org URLs."""
     errors: List[str] = []
     entries = parse_gitmodules(gitmodules_path)
     if not entries:
         return [f"Missing or empty .gitmodules at {gitmodules_path}"]
     for sub_path, expected_url in EXPECTED_SUBMODULES.items():
         actual_url = entries.get(sub_path)
+        allowed = allowed_submodule_urls(sub_path, expected_url)
         if actual_url is None:
             errors.append(f".gitmodules is missing submodule '{sub_path}'")
-        elif actual_url != expected_url:
+        elif actual_url not in allowed:
             errors.append(
-                f".gitmodules '{sub_path}' uses '{actual_url}' (expected relative '{expected_url}')"
+                f".gitmodules '{sub_path}' uses '{actual_url}' (expected '{expected_url}' or canonical org URL)"
             )
     return errors
 

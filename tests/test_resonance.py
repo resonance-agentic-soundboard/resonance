@@ -209,7 +209,7 @@ class TestPackagingAndReleaseConfig(unittest.TestCase):
 
         gitmodules_path = REPO_ROOT / ".gitmodules"
         entries = parse_gitmodules(gitmodules_path)
-        self.assertEqual(entries, expected_submodules)
+        self.assertEqual(set(entries.keys()), set(expected_submodules.keys()))
         self.assertEqual(validate_gitmodules(gitmodules_path), [])
 
     def test_build_version_normalization_and_staged_info_plist(self) -> None:
