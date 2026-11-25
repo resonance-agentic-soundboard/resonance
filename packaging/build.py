@@ -18,7 +18,7 @@ import tarfile
 import urllib.request
 import zipfile
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -65,12 +65,189 @@ def _find_windows_discord_opus() -> Optional[str]:
     return None
 
 
+_MACHO_MAGICS = (
+    b"\xfe\xed\xfa\xce",
+    b"\xfe\xed\xfa\xcf",
+    b"\xce\xfa\xed\xfe",
+    b"\xcf\xfa\xed\xfe",
+    b"\xca\xfe\xba\xbe",
+    b"\xbe\xba\xfe\xca",
+)
+
+
+def _is_macho_file(path: Path) -> bool:
+    if not path.is_file() or path.is_symlink():
+        return False
+    try:
+        with open(path, "rb") as fh:
+            header = fh.read(4)
+        return header in _MACHO_MAGICS
+    except OSError:
+        return False
+
+
+def _is_macos_system_dep(dep_path: str) -> bool:
+    return dep_path.startswith(
+        (
+            "/System/",
+            "/usr/lib/",
+            "@loader_path/",
+            "@executable_path/",
+            "@rpath/",
+        )
+    )
+
+
+def _parse_otool_deps(otool_output: str) -> List[str]:
+    deps: List[str] = []
+    lines = otool_output.splitlines()
+    for idx, raw in enumerate(lines):
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        if idx == 0 and stripped.endswith(":"):
+            continue
+        if stripped.endswith(":") and not stripped.startswith("/"):
+            continue
+        path_part = stripped.split(" (", 1)[0].strip()
+        if path_part:
+            deps.append(path_part)
+    return deps
+
+
+def _resolve_macos_dep_source(dep: str, origin_dir: Optional[Path]) -> Optional[Path]:
+    if dep.startswith(("/System/", "/usr/lib/", "@executable_path/")):
+        return None
+    if dep.startswith("@loader_path/"):
+        rel = dep[len("@loader_path/") :]
+        if origin_dir is not None:
+            cand = origin_dir / rel
+            if cand.is_file():
+                return cand
+        return None
+    if dep.startswith("@rpath/"):
+        rel = dep[len("@rpath/") :]
+        search_dirs = [origin_dir, Path("/opt/homebrew/lib"), Path("/usr/local/lib")]
+        for d in search_dirs:
+            if d is not None:
+                cand = d / rel
+                if cand.is_file():
+                    return cand
+        return None
+    cand = Path(dep)
+    return cand if cand.is_file() else None
+
+
+def _relocate_macos_macho_deps(stage_dir: Path, source_origins: Optional[Dict[str, Path]] = None) -> List[Path]:
+    """
+    Recursively bundle non-system Homebrew/local dylib dependencies referenced by
+    staged macOS binaries (ffmpeg, ffprobe, libopus), rewrite their install names to
+    @loader_path/<name>, and ad-hoc sign every staged Mach-O file.
+    """
+    if sys.platform != "darwin":
+        return []
+    otool_bin = shutil.which("otool")
+    install_name_bin = shutil.which("install_name_tool")
+    if not otool_bin or not install_name_bin:
+        print("[stage] Warning: otool/install_name_tool unavailable; skipping macOS dylib relocation")
+        return []
+
+    origin_map: Dict[Path, Path] = {}
+    if source_origins:
+        for name, orig_dir in source_origins.items():
+            origin_map[(stage_dir / name).resolve()] = orig_dir
+
+    queue: List[Path] = sorted(p for p in stage_dir.iterdir() if _is_macho_file(p))
+    processed: set[Path] = set()
+    relocated: List[Path] = []
+
+    while queue:
+        current = queue.pop(0).resolve()
+        if current in processed or not current.is_file():
+            continue
+        processed.add(current)
+        current.chmod(current.stat().st_mode | 0o755)
+
+        res = subprocess.run([otool_bin, "-L", str(current)], capture_output=True, text=True, check=False)
+        if res.returncode != 0:
+            continue
+
+        deps = _parse_otool_deps(res.stdout)
+        if current.suffix in (".dylib", ".so"):
+            subprocess.run(
+                [install_name_bin, "-id", f"@loader_path/{current.name}", str(current)],
+                check=False,
+                capture_output=True,
+            )
+
+        origin_dir = origin_map.get(current)
+        for dep in deps:
+            if _is_macos_system_dep(dep) and not dep.startswith(("@loader_path/", "@rpath/")):
+                continue
+            dep_name = Path(dep).name
+            if dep_name == current.name:
+                continue
+
+            staged_dep = stage_dir / dep_name
+            if not staged_dep.exists():
+                dep_src = _resolve_macos_dep_source(dep, origin_dir)
+                if dep_src is None:
+                    continue
+                resolved_src = dep_src.resolve()
+                shutil.copy2(resolved_src, staged_dep)
+                staged_dep.chmod(staged_dep.stat().st_mode | 0o755)
+                origin_map[staged_dep.resolve()] = resolved_src.parent
+                queue.append(staged_dep)
+                relocated.append(staged_dep)
+
+            if not dep.startswith("@loader_path/"):
+                subprocess.run(
+                    [install_name_bin, "-change", dep, f"@loader_path/{dep_name}", str(current)],
+                    check=False,
+                    capture_output=True,
+                )
+
+    codesign_bin = shutil.which("codesign")
+    if codesign_bin:
+        for macho in sorted(p for p in stage_dir.iterdir() if _is_macho_file(p)):
+            subprocess.run([codesign_bin, "--force", "--sign", "-", str(macho)], check=True)
+
+    print(f"[stage] Relocated {len(relocated)} macOS dylib dependencies into {stage_dir}")
+    return relocated
+
+
+def _codesign_macos_target(target_path: Path) -> None:
+    """Ad-hoc codesign a macOS .app bundle or directory tree and verify its signature."""
+    if sys.platform != "darwin" or not target_path.exists():
+        return
+    codesign_bin = shutil.which("codesign")
+    if not codesign_bin:
+        print("[sign] Warning: codesign unavailable; skipping macOS signing")
+        return
+
+    macho_files = sorted(
+        (p for p in target_path.rglob("*") if _is_macho_file(p)),
+        key=lambda p: len(p.parts),
+        reverse=True,
+    )
+    for macho in macho_files:
+        subprocess.run([codesign_bin, "--force", "--sign", "-", str(macho)], check=True)
+
+    if target_path.suffix == ".app" and target_path.is_dir():
+        subprocess.run([codesign_bin, "--force", "--deep", "--sign", "-", str(target_path)], check=True)
+        subprocess.run([codesign_bin, "--verify", "--deep", "--strict", "--verbose=2", str(target_path)], check=True)
+        print(f"[sign] Ad-hoc signed and verified {target_path}")
+    else:
+        print(f"[sign] Ad-hoc signed {len(macho_files)} Mach-O binary/library files in {target_path}")
+
+
 def _stage_native_binaries(stage_dir: Path, *, fetch_missing: bool = False) -> Path:
     """
     Populate staging bin directory with ffmpeg, ffprobe, and libopus so the bundled
     PyInstaller distribution includes native audio/video tooling out of the box.
     """
     stage_dir.mkdir(parents=True, exist_ok=True)
+    source_origins: Dict[str, Path] = {}
 
     # 1. Stage FFmpeg + FFprobe
     for tool_name, env_key, finder in (
@@ -79,12 +256,13 @@ def _stage_native_binaries(stage_dir: Path, *, fetch_missing: bool = False) -> P
     ):
         ext = ".exe" if sys.platform == "win32" else ""
         dest = stage_dir / f"{tool_name}{ext}"
-        if dest.is_file():
-            continue
         src = (os.getenv(env_key) or "").strip() or finder()
         if src and Path(src).is_file():
-            shutil.copy2(src, dest)
-            print(f"[stage] Staged {tool_name} from {src}")
+            resolved_src = Path(src).resolve()
+            source_origins[dest.name] = resolved_src.parent
+            if not dest.is_file():
+                shutil.copy2(resolved_src, dest)
+                print(f"[stage] Staged {tool_name} from {src}")
 
     # 2. Stage libopus
     opus_src = (
@@ -94,16 +272,19 @@ def _stage_native_binaries(stage_dir: Path, *, fetch_missing: bool = False) -> P
     )
     if opus_src and Path(opus_src).is_file():
         src_path = Path(opus_src)
+        resolved_opus = src_path.resolve()
         dest_name = src_path.name
         dest = stage_dir / dest_name
-        shutil.copy2(src_path, dest)
+        shutil.copy2(resolved_opus, dest)
+        source_origins[dest_name] = resolved_opus.parent
         # Ensure predictable canonical names alongside versioned symlinks
         if sys.platform == "linux" and dest_name != "libopus.so.0":
-            shutil.copy2(src_path, stage_dir / "libopus.so.0")
+            shutil.copy2(resolved_opus, stage_dir / "libopus.so.0")
         elif sys.platform == "darwin" and dest_name != "libopus.0.dylib":
-            shutil.copy2(src_path, stage_dir / "libopus.0.dylib")
+            shutil.copy2(resolved_opus, stage_dir / "libopus.0.dylib")
+            source_origins["libopus.0.dylib"] = resolved_opus.parent
         elif sys.platform == "win32" and dest_name not in ("libopus-0.dll", "opus.dll"):
-            shutil.copy2(src_path, stage_dir / "libopus-0.dll")
+            shutil.copy2(resolved_opus, stage_dir / "libopus-0.dll")
         print(f"[stage] Staged libopus from {src_path}")
 
     # 3. Optional Windows static FFmpeg download fallback if requested and missing
@@ -121,6 +302,10 @@ def _stage_native_binaries(stage_dir: Path, *, fetch_missing: bool = False) -> P
                     with zf.open(member) as src_f, open(stage_dir / base, "wb") as dst_f:
                         shutil.copyfileobj(src_f, dst_f)
         zip_tmp.unlink(missing_ok=True)
+
+    # 4. On macOS, relocate Homebrew/local dylib dependencies into staging/bin and ad-hoc sign
+    if sys.platform == "darwin":
+        _relocate_macos_macho_deps(stage_dir, source_origins=source_origins)
 
     staged_files = sorted(p.name for p in stage_dir.iterdir() if p.is_file())
     print(f"[stage] Staged binaries ({len(staged_files)}): {', '.join(staged_files) or 'none'}")
@@ -229,6 +414,7 @@ def _package_target(target: str, dist_dir: Path, *, version: str) -> List[Path]:
         if target == "desktop":
             app_bundle = REPO_ROOT / "dist" / "Resonance.app"
             src = app_bundle if app_bundle.is_dir() else dist_dir
+            _codesign_macos_target(src)
             dmg_path = artifacts_dir / f"Resonance-{version}-{plat_tag}.dmg"
             if app_bundle.is_dir() and shutil.which("hdiutil"):
                 subprocess.run(
@@ -251,6 +437,7 @@ def _package_target(target: str, dist_dir: Path, *, version: str) -> List[Path]:
                 tgz = artifacts_dir / f"Resonance-{version}-{plat_tag}.tar.gz"
                 produced.append(_make_targz(src, tgz, portable_marker=True))
         else:
+            _codesign_macos_target(dist_dir)
             tgz = artifacts_dir / f"resonance-server-{version}-{plat_tag}.tar.gz"
             produced.append(_make_targz(dist_dir, tgz, portable_marker=False))
         return produced

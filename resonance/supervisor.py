@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from .logging_setup import append_log_line
 from .paths import ServiceDirs, get_resource_root, is_frozen
 from .runtimes import get_runtime_status, prepare_bundled_env
 
@@ -64,7 +65,7 @@ class ResonanceSupervisor:
         self.videology_port = videology_port
         self.env_file = env_file
         self.app_mode = app_mode
-        self.use_color = sys.stdout.isatty() if use_color is None else use_color
+        self.use_color = bool(sys.stdout and sys.stdout.isatty()) if use_color is None else use_color
         self._lock = threading.Lock()
         self._stopping = False
 
@@ -82,12 +83,16 @@ class ResonanceSupervisor:
             prefix = f"{_ANSI['dim']}{ts}{_ANSI['reset']} {color}[{upper:<9}]{_ANSI['reset']}"
         else:
             prefix = f"{ts} [{upper:<9}]"
+        line = f"{prefix} {msg.rstrip()}\n"
         stream = sys.stderr if is_err else sys.stdout
-        try:
-            stream.write(f"{prefix} {msg.rstrip()}\n")
-            stream.flush()
-        except Exception:
-            pass
+        if stream is not None:
+            try:
+                stream.write(line)
+                stream.flush()
+                return
+            except Exception:
+                pass
+        append_log_line(self.dirs.logs / "resonance.log", line)
 
     def _build_worker_cmd(self, worker: ManagedWorker) -> List[str]:
         if is_frozen():

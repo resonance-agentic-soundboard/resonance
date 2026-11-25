@@ -53,6 +53,7 @@ class TestResonancePaths(unittest.TestCase):
             self.assertTrue(dirs.videology.is_dir())
             self.assertTrue(dirs.runtimes_bin.is_dir())
             self.assertTrue(dirs.hf_cache.is_dir())
+            self.assertTrue(dirs.logs.is_dir())
             self.assertEqual(dirs.desktop_config, explicit.resolve() / "desktop_config.json")
 
 
@@ -116,10 +117,41 @@ class TestResonanceSupervisorAndParsers(unittest.TestCase):
             self.assertIn("[AGENT    ]", line)
             self.assertIn("Ready for voice input", line)
 
+            # Fallback file write when stdout is None (GUI console=False builds)
+            with patch.object(sys, "stdout", None):
+                sup.log("SHELL", "GUI fallback log line")
+            log_file = dirs.logs / "resonance.log"
+            self.assertTrue(log_file.is_file())
+            self.assertIn("GUI fallback log line", log_file.read_text(encoding="utf-8"))
+
+    def test_desktop_logging_setup_writes_to_data_logs_dir(self) -> None:
+        import logging
+        from resonance.logging_setup import setup_desktop_logging
+
+        orig_stdout, orig_stderr = sys.stdout, sys.stderr
+        orig_excepthook = sys.excepthook
+        root_logger = logging.getLogger()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                logs_dir = Path(tmp) / "logs"
+                log_path = setup_desktop_logging(logs_dir, tee_stdio=True)
+                self.assertEqual(log_path, (logs_dir / "resonance.log").resolve())
+                print("Desktop boot test line")
+                sys.stdout.flush()
+                content = log_path.read_text(encoding="utf-8")
+                self.assertIn("Desktop boot test line", content)
+        finally:
+            sys.stdout, sys.stderr = orig_stdout, orig_stderr
+            sys.excepthook = orig_excepthook
+            for h in list(root_logger.handlers):
+                if getattr(h, "_resonance_desktop_handler", False):
+                    root_logger.removeHandler(h)
+                    h.close()
+
     @unittest.skipUnless(HAS_FASTAPI and HAS_HTTPX and HAS_WEBSOCKETS and HAS_UVICORN, "server stack deps required")
-    def test_cli_and_desktop_parsers(self) -> None:
+    def test_cli_and_desktop_parsers_and_macos_tray_guard(self) -> None:
         from resonance.cli import build_parser
-        from resonance.desktop import build_desktop_parser
+        from resonance.desktop import _should_use_pystray, build_desktop_parser
 
         cli_args = build_parser().parse_args(["--host", "127.0.0.1", "--port", "9000", "--no-agent"])
         self.assertEqual(cli_args.host, "127.0.0.1")
@@ -130,6 +162,11 @@ class TestResonanceSupervisorAndParsers(unittest.TestCase):
         desk_args = build_desktop_parser().parse_args(["--remote", "http://10.0.0.5:8440", "--no-tray"])
         self.assertEqual(desk_args.remote, "http://10.0.0.5:8440")
         self.assertTrue(desk_args.no_tray)
+
+        self.assertFalse(_should_use_pystray(False, platform_name="darwin"))
+        self.assertTrue(_should_use_pystray(False, platform_name="win32"))
+        self.assertTrue(_should_use_pystray(False, platform_name="linux"))
+        self.assertFalse(_should_use_pystray(True, platform_name="win32"))
 
 
 @unittest.skipUnless(HAS_PYDANTIC, "pydantic required for videology_app.extractor")
@@ -240,6 +277,44 @@ class TestPackagingAndReleaseConfig(unittest.TestCase):
         self.assertIn("secrets.SUBMODULE_TOKEN || github.token", wf)
         self.assertIn("softprops/action-gh-release@v3", wf)
         self.assertIn("SHA256SUMS.txt", wf)
+
+    def test_macos_plist_and_macho_relocation_helpers(self) -> None:
+        import plistlib
+
+        with open(REPO_ROOT / "packaging" / "macos" / "Info.plist", "rb") as f:
+            plist_data = plistlib.load(f)
+        self.assertEqual(plist_data.get("CFBundleExecutable"), "Resonance")
+        ats = plist_data.get("NSAppTransportSecurity", {})
+        self.assertTrue(ats.get("NSAllowsLocalNetworking"))
+
+        build_mod = _load_packaging_module("build")
+        otool_sample = (
+            "/opt/homebrew/bin/ffmpeg:\n"
+            "\t/opt/homebrew/opt/ffmpeg/lib/libavcodec.61.dylib (compatibility version 61.0.0, current version 61.19.101)\n"
+            "\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1351.0.0)\n"
+            "\t/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0)\n"
+        )
+        deps = build_mod._parse_otool_deps(otool_sample)
+        self.assertEqual(
+            deps,
+            [
+                "/opt/homebrew/opt/ffmpeg/lib/libavcodec.61.dylib",
+                "/usr/lib/libSystem.B.dylib",
+                "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation",
+            ],
+        )
+        self.assertFalse(build_mod._is_macos_system_dep("/opt/homebrew/opt/ffmpeg/lib/libavcodec.61.dylib"))
+        self.assertTrue(build_mod._is_macos_system_dep("/usr/lib/libSystem.B.dylib"))
+        self.assertTrue(build_mod._is_macos_system_dep("@loader_path/libavcodec.61.dylib"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            origin = Path(tmp) / "origin"
+            origin.mkdir()
+            sibling = origin / "libsibling.dylib"
+            sibling.write_bytes(b"\xcf\xfa\xed\xfe" + b"\x00" * 16)
+            self.assertTrue(build_mod._is_macho_file(sibling))
+            resolved = build_mod._resolve_macos_dep_source("@loader_path/libsibling.dylib", origin)
+            self.assertEqual(resolved, sibling)
 
 
 if __name__ == "__main__":

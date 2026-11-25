@@ -1,9 +1,11 @@
 import argparse
 import os
+import platform
 import socket
 import sys
 import threading
 import time
+import traceback
 import urllib.request
 import webbrowser
 from typing import Any, Dict, List, Optional
@@ -12,8 +14,9 @@ import uvicorn
 
 from . import __version__
 from .gateway import _load_desktop_prefs, create_gateway_app
-from .paths import ServiceDirs, resolve_data_root
-from .runtimes import prepare_bundled_env
+from .logging_setup import setup_desktop_logging
+from .paths import ServiceDirs, is_frozen, resolve_data_root
+from .runtimes import get_runtime_status, prepare_bundled_env
 from .supervisor import ResonanceSupervisor
 from .workers import run_worker
 
@@ -28,7 +31,7 @@ def _pick_port(preferred: int) -> int:
             return int(s.getsockname()[1])
 
 
-def _wait_for_gateway(port: int, timeout: float = 10.0) -> bool:
+def _wait_for_gateway(port: int, timeout: float = 15.0) -> bool:
     deadline = time.monotonic() + timeout
     url = f"http://127.0.0.1:{port}/api/shell/status"
     while time.monotonic() < deadline:
@@ -50,6 +53,37 @@ def _create_tray_image():
     draw.ellipse((4, 4, size - 4, size - 4), fill=(17, 19, 22, 255), outline=(16, 185, 129, 255), width=4)
     draw.ellipse((20, 20, size - 20, size - 20), fill=(16, 185, 129, 255))
     return img
+
+
+def _should_use_pystray(no_tray: bool, platform_name: Optional[str] = None) -> bool:
+    """
+    On macOS (darwin), pystray uses AppKit NSStatusBar/NSApplication which conflicts
+    with pywebview's Cocoa main-thread event loop when started on a worker thread.
+    macOS uses the native .app Dock icon and application menu bar instead.
+    """
+    if no_tray:
+        return False
+    plat = platform_name or sys.platform
+    return plat != "darwin"
+
+
+def _build_macos_webview_menu(open_browser_cb, stop_audio_cb):
+    if sys.platform != "darwin":
+        return None
+    try:
+        from webview.menu import Menu, MenuAction
+
+        return [
+            Menu(
+                "Resonance",
+                [
+                    MenuAction("Open in Browser", open_browser_cb),
+                    MenuAction("Stop All Audio", stop_audio_cb),
+                ],
+            )
+        ]
+    except Exception:
+        return None
 
 
 def build_desktop_parser() -> argparse.ArgumentParser:
@@ -89,6 +123,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     data_root = resolve_data_root(args.data_dir, app_mode="desktop")
     dirs = ServiceDirs.from_root(data_root)
     dirs.ensure_all()
+    log_path = setup_desktop_logging(dirs.logs)
     prepare_bundled_env(data_root=dirs.root)
 
     if args.remote:
@@ -116,11 +151,24 @@ def main(argv: Optional[List[str]] = None) -> int:
         use_color=False,
     )
 
+    rt_status = get_runtime_status(data_root=dirs.root)
+    supervisor.log(
+        "SHELL",
+        f"Starting Resonance Desktop v{__version__} ({sys.platform}/{platform.machine()}) "
+        f"frozen={is_frozen()} data={dirs.root} log={log_path}",
+    )
+    supervisor.log(
+        "SHELL",
+        f"Ports: shell={web_port} bot={bot_port} agent={agent_port} videology={videology_port} | "
+        f"ffmpeg={rt_status.get('ffmpeg') or 'missing'} opus={rt_status.get('opus') or 'missing'}",
+    )
+
     state: Dict[str, Any] = {
         "window": None,
         "tray": None,
         "quitting": False,
         "server": None,
+        "gateway_error": None,
         "mode": _load_desktop_prefs(dirs).get("mode", "local"),
     }
 
@@ -142,22 +190,38 @@ def main(argv: Optional[List[str]] = None) -> int:
         gateway_app,
         host="127.0.0.1",
         port=web_port,
-        log_level="warning",
+        log_level="info",
         access_log=False,
     )
     server = uvicorn.Server(uv_config)
     state["server"] = server
 
-    gw_thread = threading.Thread(target=server.run, name="resonance-gateway", daemon=True)
-    gw_thread.start()
-    _wait_for_gateway(web_port, timeout=10.0)
+    def _run_gateway() -> None:
+        try:
+            server.run()
+        except Exception as exc:
+            state["gateway_error"] = exc
+            supervisor.log("SHELL", f"Gateway crashed:\n{traceback.format_exc()}", is_err=True)
 
+    gw_thread = threading.Thread(target=_run_gateway, name="resonance-gateway", daemon=True)
+    gw_thread.start()
+
+    gateway_ready = _wait_for_gateway(web_port, timeout=15.0)
     shell_url = f"http://127.0.0.1:{web_port}"
+    if gateway_ready:
+        supervisor.log("SHELL", f"Gateway ready at {shell_url}")
+    else:
+        supervisor.log(
+            "SHELL",
+            f"Gateway did not answer within timeout at {shell_url} (error={state['gateway_error']})",
+            is_err=True,
+        )
 
     def _shutdown_all() -> None:
         if state["quitting"]:
             return
         state["quitting"] = True
+        supervisor.log("SHELL", "Shutting down Resonance Desktop...")
         try:
             if state["tray"] is not None:
                 state["tray"].stop()
@@ -174,31 +238,53 @@ def main(argv: Optional[List[str]] = None) -> int:
         except Exception:
             pass
 
-    try:
-        import webview
-    except ImportError:
-        supervisor.log("SHELL", f"pywebview not installed; opening {shell_url} in browser...")
+    def _open_browser(*_a) -> None:
         webbrowser.open(shell_url)
+
+    def _stop_all_audio(*_a) -> None:
+        import urllib.request as _ur
+
+        for path in (f"{shell_url}/proxy/bot/api/stop", f"{shell_url}/proxy/agent/api/interrupt"):
+            try:
+                req = _ur.Request(path, method="POST", data=b"")
+                _ur.urlopen(req, timeout=2.0).close()
+            except Exception:
+                pass
+
+    def _run_browser_fallback(reason: str) -> int:
+        supervisor.log("SHELL", f"{reason}; opening {shell_url} in default browser...", is_err=True)
+        if gateway_ready:
+            _open_browser()
         try:
             gw_thread.join()
         except KeyboardInterrupt:
             pass
         finally:
             _shutdown_all()
-        return 0
+        return 0 if gateway_ready else 1
 
-    window = webview.create_window(
-        title=f"Resonance v{__version__}",
-        url=shell_url,
-        width=1380,
-        height=880,
-        min_size=(1024, 680),
-        background_color="#070809",
-    )
-    state["window"] = window
+    try:
+        import webview
+    except Exception as exc:
+        supervisor.log("SHELL", f"pywebview import failed: {exc}\n{traceback.format_exc()}", is_err=True)
+        return _run_browser_fallback("pywebview unavailable")
+
+    try:
+        window = webview.create_window(
+            title=f"Resonance v{__version__}",
+            url=shell_url,
+            width=1380,
+            height=880,
+            min_size=(1024, 680),
+            background_color="#070809",
+        )
+        state["window"] = window
+    except Exception as exc:
+        supervisor.log("SHELL", f"Failed to create pywebview window: {exc}\n{traceback.format_exc()}", is_err=True)
+        return _run_browser_fallback("pywebview window creation failed")
 
     tray_available = False
-    if not args.no_tray:
+    if _should_use_pystray(args.no_tray):
         try:
             import pystray
 
@@ -208,22 +294,6 @@ def main(argv: Optional[List[str]] = None) -> int:
                     window.restore()
                 except Exception:
                     pass
-
-            def _open_browser(*_a):
-                webbrowser.open(shell_url)
-
-            def _stop_all_audio(*_a):
-                import urllib.request as _ur
-
-                for path in (f"{shell_url}/proxy/bot/api/stop", f"{shell_url}/proxy/agent/api/interrupt"):
-                    try:
-                        req = _ur.Request(path, method="POST", data=b"")
-                        _ur.urlopen(req, timeout=2.0).close()
-                    except Exception:
-                        pass
-
-            def _quit_app(*_a):
-                _shutdown_all()
 
             icon = pystray.Icon(
                 "resonance",
@@ -235,13 +305,16 @@ def main(argv: Optional[List[str]] = None) -> int:
                     pystray.Menu.SEPARATOR,
                     pystray.MenuItem("Stop All Audio", _stop_all_audio),
                     pystray.Menu.SEPARATOR,
-                    pystray.MenuItem("Quit Resonance", _quit_app),
+                    pystray.MenuItem("Quit Resonance", lambda *_a: _shutdown_all()),
                 ),
             )
             state["tray"] = icon
             tray_available = True
-        except Exception:
+        except Exception as exc:
+            supervisor.log("SHELL", f"System tray disabled ({exc})", is_err=False)
             tray_available = False
+    elif sys.platform == "darwin" and not args.no_tray:
+        supervisor.log("SHELL", "macOS mode: using native Dock and menu bar controls")
 
     def _on_closing():
         if state["quitting"]:
@@ -262,14 +335,24 @@ def main(argv: Optional[List[str]] = None) -> int:
         if tray_available and state["tray"] is not None:
             try:
                 state["tray"].run()
-            except Exception:
-                pass
+            except Exception as exc:
+                supervisor.log("SHELL", f"System tray loop exited: {exc}", is_err=True)
 
     if tray_available:
         threading.Thread(target=_start_tray, name="resonance-tray", daemon=True).start()
 
+    native_menu = _build_macos_webview_menu(_open_browser, _stop_all_audio)
     try:
-        webview.start(debug=False)
+        if native_menu:
+            try:
+                webview.start(debug=False, menu=native_menu)
+            except TypeError:
+                webview.start(debug=False)
+        else:
+            webview.start(debug=False)
+    except Exception as exc:
+        supervisor.log("SHELL", f"pywebview event loop failed: {exc}\n{traceback.format_exc()}", is_err=True)
+        return _run_browser_fallback("pywebview failed to start")
     finally:
         _shutdown_all()
     return 0

@@ -69,6 +69,7 @@ hiddenimports = [
     "resonance.cli",
     "resonance.desktop",
     "resonance.gateway",
+    "resonance.logging_setup",
     "resonance.paths",
     "resonance.runtimes",
     "resonance.supervisor",
@@ -103,7 +104,11 @@ for pkg in ("uvicorn", "fastapi", "starlette", "pydantic", "httpx", "websockets"
         pass
 
 if TARGET == "desktop":
-    for pkg in ("webview", "pystray", "PIL"):
+    desktop_pkgs = ["webview", "pystray", "PIL"]
+    if sys.platform == "darwin":
+        desktop_pkgs.extend(["objc", "Foundation", "AppKit", "WebKit", "Cocoa", "PyObjCTools"])
+        hiddenimports.extend(["Quartz", "Security", "UniformTypeIdentifiers"])
+    for pkg in desktop_pkgs:
         try:
             hiddenimports.extend(collect_submodules(pkg))
         except Exception:

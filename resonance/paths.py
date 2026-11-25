@@ -70,6 +70,7 @@ class ServiceDirs:
     runtimes: Path
     runtimes_bin: Path
     hf_cache: Path
+    logs: Path
     desktop_config: Path
 
     @classmethod
@@ -84,6 +85,7 @@ class ServiceDirs:
             runtimes=runtimes,
             runtimes_bin=runtimes / "bin",
             hf_cache=runtimes / "hf_cache",
+            logs=resolved / "logs",
             desktop_config=resolved / "desktop_config.json",
         )
 
@@ -96,5 +98,6 @@ class ServiceDirs:
             self.runtimes,
             self.runtimes_bin,
             self.hf_cache,
+            self.logs,
         ):
             d.mkdir(parents=True, exist_ok=True)
