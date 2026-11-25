@@ -19,6 +19,21 @@ HAS_PYDANTIC = importlib.util.find_spec("pydantic") is not None
 HAS_UVICORN = importlib.util.find_spec("uvicorn") is not None
 
 
+def _load_packaging_module(script_name: str):
+    """Load local packaging/<script_name>.py by path without shadowing PyPI's `packaging` package."""
+    module_key = f"_resonance_packaging_{script_name}"
+    if module_key in sys.modules:
+        return sys.modules[module_key]
+    script_path = REPO_ROOT / "packaging" / f"{script_name}.py"
+    spec = importlib.util.spec_from_file_location(module_key, script_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Could not load packaging script at {script_path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_key] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 class TestResonancePaths(unittest.TestCase):
     def test_resolve_data_root_precedence(self) -> None:
         from resonance.paths import ServiceDirs, resolve_data_root
@@ -187,16 +202,22 @@ class TestDockerHttpsGateway(unittest.TestCase):
 
 class TestPackagingAndReleaseConfig(unittest.TestCase):
     def test_gitmodules_uses_relative_urls(self) -> None:
-        from packaging.release_check import EXPECTED_SUBMODULES, parse_gitmodules, validate_gitmodules
+        release_check = _load_packaging_module("release_check")
+        expected_submodules = release_check.EXPECTED_SUBMODULES
+        parse_gitmodules = release_check.parse_gitmodules
+        validate_gitmodules = release_check.validate_gitmodules
 
         gitmodules_path = REPO_ROOT / ".gitmodules"
         entries = parse_gitmodules(gitmodules_path)
-        self.assertEqual(entries, EXPECTED_SUBMODULES)
+        self.assertEqual(entries, expected_submodules)
         self.assertEqual(validate_gitmodules(gitmodules_path), [])
 
     def test_build_version_normalization_and_staged_info_plist(self) -> None:
         import plistlib
-        from packaging.build import _prepare_staged_info_plist, normalize_version
+
+        build_mod = _load_packaging_module("build")
+        _prepare_staged_info_plist = build_mod._prepare_staged_info_plist
+        normalize_version = build_mod.normalize_version
         from resonance import __version__
 
         self.assertEqual(normalize_version("v1.4.2"), "1.4.2")
@@ -217,7 +238,7 @@ class TestPackagingAndReleaseConfig(unittest.TestCase):
         self.assertIn("macos-latest", wf)
         self.assertIn("macos-15-intel", wf)
         self.assertIn("secrets.SUBMODULE_TOKEN || github.token", wf)
-        self.assertIn("softprops/action-gh-release@v2", wf)
+        self.assertIn("softprops/action-gh-release@v3", wf)
         self.assertIn("SHA256SUMS.txt", wf)
 
 

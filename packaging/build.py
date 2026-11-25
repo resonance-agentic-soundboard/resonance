@@ -189,6 +189,20 @@ def _make_targz(src_dir: Path, tgz_path: Path, *, portable_marker: bool = False)
     return tgz_path
 
 
+def _find_iscc() -> Optional[str]:
+    found = shutil.which("iscc") or shutil.which("ISCC")
+    if found:
+        return found
+    if sys.platform == "win32":
+        for env_var in ("ProgramFiles(x86)", "ProgramFiles"):
+            base = os.getenv(env_var)
+            if base:
+                cand = Path(base) / "Inno Setup 6" / "ISCC.exe"
+                if cand.is_file():
+                    return str(cand)
+    return None
+
+
 def _package_target(target: str, dist_dir: Path, *, version: str) -> List[Path]:
     artifacts_dir = REPO_ROOT / "dist" / "artifacts"
     artifacts_dir.mkdir(parents=True, exist_ok=True)
@@ -202,7 +216,7 @@ def _package_target(target: str, dist_dir: Path, *, version: str) -> List[Path]:
         produced.append(_make_zip(dist_dir, out_zip, portable_marker=(target == "desktop")))
 
         if target == "desktop":
-            iscc = shutil.which("iscc")
+            iscc = _find_iscc()
             iss_file = REPO_ROOT / "packaging" / "windows" / "installer.iss"
             if iscc and iss_file.is_file():
                 subprocess.run([iscc, f"/DMyAppVersion={version}", str(iss_file)], check=True)

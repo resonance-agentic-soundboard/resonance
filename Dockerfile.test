@@ -12,6 +12,9 @@ WORKDIR /workspace
 COPY requirements-server.txt ./
 RUN pip install --no-cache-dir -r requirements-server.txt
 
+COPY docker-compose.yml .gitmodules ./
+COPY .github ./.github
+COPY packaging ./packaging
 COPY modules ./modules
 COPY resonance ./resonance
 COPY web ./web

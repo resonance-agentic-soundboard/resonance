@@ -41,7 +41,7 @@ jobs:
     name: Docker Source Build & Tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           submodules: recursive
           token: ${{ secrets.SUBMODULE_TOKEN || github.token }}
@@ -78,7 +78,7 @@ jobs:
             arch: x64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           submodules: recursive
           token: ${{ secrets.SUBMODULE_TOKEN || github.token }}
@@ -93,7 +93,7 @@ jobs:
             fi
           done
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: "pip"
@@ -127,7 +127,11 @@ jobs:
         if: matrix.plat == 'windows'
         shell: pwsh
         run: |
-          choco install -y ffmpeg inno-setup
+          choco install -y ffmpeg innosetup
+          $innoDir = "${env:ProgramFiles(x86)}\Inno Setup 6"
+          if (Test-Path "$innoDir\ISCC.exe") {
+            Add-Content -Path $env:GITHUB_PATH -Value $innoDir
+          }
 
       - name: Install Python dependencies & PyInstaller
         run: |
@@ -162,7 +166,7 @@ jobs:
           ls -lh dist/artifacts/
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: resonance-${{ matrix.plat }}-${{ matrix.arch }}-artifacts
           path: dist/artifacts/*
@@ -177,10 +181,10 @@ jobs:
       contents: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Download all OS build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: resonance-*-artifacts
           path: release-assets
@@ -213,7 +217,7 @@ jobs:
           echo "Publishing release tag=${TAG} prerelease=${IS_PRE}"
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.rel.outputs.tag }}
           name: Resonance ${{ steps.rel.outputs.tag }}
