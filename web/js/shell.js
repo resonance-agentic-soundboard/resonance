@@ -560,7 +560,7 @@ class ShellController {
   }
 
   _syncVersionBadges(rawVersion) {
-    const clean = String(rawVersion || window.RESONANCE_APP_VERSION || "1.3.0").replace(/^v/i, "");
+    const clean = String(rawVersion || window.RESONANCE_APP_VERSION || "1.3.1").replace(/^v/i, "");
     const label = `v${clean}`;
     const drawerPill = document.getElementById("drawerVersionPill");
     const modalPill = document.getElementById("aboutModalVersionPill");
@@ -570,7 +570,7 @@ class ShellController {
 
   _initAboutChangelog() {
     const entries = Array.isArray(window.RESONANCE_CHANGELOG) ? window.RESONANCE_CHANGELOG : [];
-    const liveVer = window.orchestrator?.shellStatus?.version || window.RESONANCE_APP_VERSION || entries[0]?.version || "1.3.0";
+    const liveVer = window.orchestrator?.shellStatus?.version || window.RESONANCE_APP_VERSION || entries[0]?.version || "1.3.1";
     this._syncVersionBadges(liveVer);
 
     const countBadge = document.getElementById("changelogCountBadge");

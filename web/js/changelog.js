@@ -3,13 +3,33 @@
  * Append new versions at the top of RESONANCE_CHANGELOG to surface them
  * in the About -> Changelog tab.
  */
-window.RESONANCE_APP_VERSION = "1.3.0";
+window.RESONANCE_APP_VERSION = "1.3.1";
 
 window.RESONANCE_CHANGELOG = [
   {
+    version: "1.3.1",
+    title: "macOS Desktop Launch, Logging & Bundle Signing",
+    tag: "Latest",
+    summary: "Fixes silent launch failures on Apple Silicon macOS desktop builds and adds persistent diagnostic logging.",
+    changes: [
+      {
+        type: "fixed",
+        text: "Resolved Cocoa/AppKit main-thread conflict on macOS by using native Dock and menu bar controls instead of a background tray thread, with automatic browser fallback if WebKit fails to initialize.",
+      },
+      {
+        type: "added",
+        text: "Persistent rotating desktop startup, worker, and crash log files saved to the platform data directory (logs/resonance.log).",
+      },
+      {
+        type: "fixed",
+        text: "Relocated bundled macOS FFmpeg/libopus dylib dependencies to @loader_path and added deep ad-hoc codesigning plus local networking ATS rules for Apple Silicon bundles.",
+      },
+    ],
+  },
+  {
     version: "1.3.0",
     title: "Unified Packaging, Desktop & Shell Polish",
-    tag: "Latest",
+    tag: "Release",
     summary: "Standalone Desktop & CLI distributions, single-port gateway routing, and browser audio streaming.",
     changes: [
       {

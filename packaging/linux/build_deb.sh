@@ -7,7 +7,7 @@ set -euo pipefail
 TARGET="${1:?Usage: $0 <server|desktop> <dist_dir> <out_dir> [version] [arch]}"
 DIST_DIR="${2:?dist_dir required}"
 OUT_DIR="${3:?out_dir required}"
-VERSION="${4:-1.3.0}"
+VERSION="${4:-1.3.1}"
 ARCH="${5:-$(dpkg --print-architecture 2>/dev/null || echo amd64)}"
 
 mkdir -p "$OUT_DIR"
