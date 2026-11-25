@@ -1,0 +1,95 @@
+services:
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    container_name: resonance_web
+    restart: unless-stopped
+    environment:
+      - TLS_HOSTS=${TLS_HOSTS:-}
+      - TLS_CERT_DAYS=${TLS_CERT_DAYS:-825}
+    ports:
+      - "${WEB_PORT:-8440}:443"
+    volumes:
+      - ./web:/usr/share/nginx/html:ro
+      - ./modules:/modules:ro
+      - ./web/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./data/certs:/etc/nginx/certs
+    depends_on:
+      - bot
+      - agent
+      - videology
+    networks:
+      - resonance-net
+
+  bot:
+    build:
+      context: ./modules/bot
+      dockerfile: Dockerfile
+    container_name: resonance_discord_bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - BOT_PORT=8443
+      - DATA_DIR=/app/data
+    ports:
+      - "${BOT_PORT:-8443}:8443"
+    volumes:
+      - ./data/bot:/app/data
+    networks:
+      - resonance-net
+
+  agent:
+    build:
+      context: ./modules/agent
+      dockerfile: Dockerfile
+    container_name: resonance_agent
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - AGENT_PORT=8444
+      - BOT_BASE_URL=http://bot:8443
+      - DATA_DIR=/app/data
+    ports:
+      - "${AGENT_PORT:-8444}:8444"
+    volumes:
+      - ./data/agent:/app/data
+    depends_on:
+      - bot
+    networks:
+      - resonance-net
+
+  videology:
+    build:
+      context: ./modules/videology
+      dockerfile: Dockerfile
+    container_name: resonance_videology
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - VIDEOLOGY_PORT=8445
+      - DATA_DIR=/app/data
+    ports:
+      - "${VIDEOLOGY_PORT:-8445}:8445"
+    volumes:
+      - ./data/videology:/app/data
+    networks:
+      - resonance-net
+
+  test-runner:
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+    profiles:
+      - test
+    container_name: resonance_test_runner
+    environment:
+      - PYTHONDONTWRITEBYTECODE=1
+      - PYTHONUNBUFFERED=1
+
+networks:
+  resonance-net:
+    driver: bridge

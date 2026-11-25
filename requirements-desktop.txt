@@ -1,0 +1,6 @@
+-r requirements-server.txt
+
+# Desktop WebView shell & system tray dependencies
+pywebview>=5.3
+pystray>=0.19.5
+Pillow>=10.4.0

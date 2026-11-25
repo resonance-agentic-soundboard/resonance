@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Resonance // Control Shell (:8440)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/shell.css">
+</head>
+<body>
+
+  <!-- =========================================================================
+       1. TIDY, CLEAN HARDWARE TITLE BAR
+       ========================================================================= -->
+  <header class="shell-header">
+    <!-- Left Cluster: RESONANCE Logo + Consolidated SYSTEM • SYS OK status pill -->
+    <div class="shell-left-cluster">
+      <div class="brand-wrap" onclick="window.shell.openDrawer()" title="Resonance Control Shell">
+        <span class="brand-led"></span>
+        <span class="brand-name">RESONANCE</span>
+      </div>
+
+      <!-- Consolidated Status Pill with Popover Dropdown -->
+      <div class="sys-status-container">
+        <button id="sysStatusPill" class="sys-status-pill" data-status="ok" title="System Telemetry — Click to inspect">
+          <span id="sysStatusDot" class="status-led online"></span>
+          <span class="sys-label">SYSTEM</span>
+          <span class="sys-sep">•</span>
+          <span id="sysStatusText" class="sys-val">SYS OK</span>
+          <svg class="sys-chevron" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+
+        <!-- Sleek Telemetry Popover Dropdown -->
+        <div id="sysTelemetryPopover" class="telemetry-popover">
+          <div class="popover-header">
+            <span class="popover-title">SYSTEM TELEMETRY</span>
+            <span class="port-pill">:8440</span>
+          </div>
+          <div class="popover-body">
+            <!-- Discord Bot -->
+            <div class="popover-item" onclick="window.shell.loadModule('bot')">
+              <div class="popover-item-left">
+                <span id="botHealthDot" class="status-dot"></span>
+                <span class="popover-item-name">Discord Bot</span>
+              </div>
+              <div class="popover-item-right">
+                <span id="botHealthText" class="popover-mono">Bot: --</span>
+                <div id="botVcPill" class="vc-tag" style="display: none;">
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+                  <span id="botVcChannel">VC</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Agent AI -->
+            <div class="popover-item" onclick="window.shell.loadModule('agent')">
+              <div class="popover-item-left">
+                <span id="agentHealthDot" class="status-dot"></span>
+                <span class="popover-item-name">Agent AI Brain</span>
+              </div>
+              <div class="popover-item-right">
+                <span id="agentHealthText" class="popover-mono">Agent: --</span>
+              </div>
+            </div>
+
+            <!-- Videology -->
+            <div class="popover-item" onclick="window.shell.loadModule('videology')">
+              <div class="popover-item-left">
+                <span id="videoHealthDot" class="status-dot"></span>
+                <span class="popover-item-name">Videology Engine</span>
+              </div>
+              <div class="popover-item-right">
+                <span id="videoHealthText" class="popover-mono">Videology: --</span>
+              </div>
+            </div>
+          </div>
+          <div class="popover-footer">
+            <button class="popover-btn" onclick="window.shell.openDrawer(); document.getElementById('sysTelemetryPopover').classList.remove('open');">
+              Configure Endpoints
+            </button>
+            <button class="popover-icon-btn" onclick="document.getElementById('sysTelemetryPopover').classList.remove('open'); window.shell.openAboutModal();" title="About Resonance" aria-label="About Resonance">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Center Cluster: Clean Pill Container Module Navigation -->
+    <nav class="shell-nav">
+      <button class="nav-tab active" data-module="soundboard" onclick="window.shell.loadModule('soundboard')">
+        <span>SOUNDBOARD</span>
+        <span class="nav-indicator"></span>
+      </button>
+      <button class="nav-tab" data-module="videology" onclick="window.shell.loadModule('videology')">
+        <span>VIDEOLOGY</span>
+        <span class="nav-indicator"></span>
+      </button>
+      <button class="nav-tab" data-module="agent" onclick="window.shell.loadModule('agent')">
+        <span>AGENT</span>
+        <span class="nav-indicator"></span>
+      </button>
+      <button class="nav-tab" data-module="bot" onclick="window.shell.loadModule('bot')">
+        <span>BOT GATEWAY</span>
+        <span class="nav-indicator"></span>
+      </button>
+    </nav>
+
+    <!-- Right Audio Cluster: Recessed Dark Module -->
+    <div class="shell-right-cluster">
+      <div class="recessed-audio-module">
+        <!-- Browser Audio Redirect Quick-Toggle -->
+        <button id="btnToggleBrowserStream" class="hardware-toggle-btn is-offline" title="Stream Browser Tab or System Audio into Discord VC">
+          <span id="streamToggleLed" class="toggle-led offline"></span>
+          <span id="streamToggleLabel" class="toggle-label">STREAM</span>
+        </button>
+
+        <div class="module-divider"></div>
+
+        <!-- WAKE / SLEEP Toggle Switch -->
+        <button id="btnToggleAgent" class="hardware-toggle-btn is-offline" title="Toggle Agent Awake / Sleep Mode">
+          <span id="agentToggleLed" class="toggle-led offline"></span>
+          <span id="agentToggleLabel" class="toggle-label">WAKE</span>
+        </button>
+
+        <div class="module-divider"></div>
+
+        <!-- Master Volume Slider & Rotary Gain Indicator -->
+        <div class="master-gain-cluster" title="Master Audio Gain">
+          <div class="rotary-gain-icon">
+            <svg class="gain-dial-svg" width="22" height="22" viewBox="0 0 36 36">
+              <path class="dial-track" d="M 9.5 28.5 A 13.5 13.5 0 1 1 26.5 28.5" fill="none" stroke="#252a34" stroke-width="3" stroke-linecap="round"/>
+              <path id="gainDialArc" class="dial-val" d="M 9.5 28.5 A 13.5 13.5 0 1 1 26.5 28.5" fill="none" stroke="var(--brand-glow)" stroke-width="3" stroke-dasharray="68" stroke-dashoffset="23" stroke-linecap="round"/>
+            </svg>
+            <span class="gain-knob-dot"></span>
+          </div>
+          <div class="gain-slider-wrap">
+            <input id="shellMasterVolSlider" type="range" min="0" max="1.5" step="0.02" value="1" class="hardware-slider" aria-label="Master Volume">
+          </div>
+          <span id="shellMasterVolLabel" class="gain-readout">100%</span>
+        </div>
+
+        <div class="module-divider"></div>
+
+        <!-- Drawer Launcher Button -->
+        <button id="openDrawerBtn" class="deck-icon-btn" title="Open Resonance Settings Drawer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- =========================================================================
+       2. SUB-BROWSER IFRAME HOST
+       ========================================================================= -->
+  <main class="viewport-container">
+    <div id="loadingOverlay" class="loading-overlay visible">
+      <div class="spinner"></div>
+      <span style="font-size: 13px; color: var(--text-muted); font-weight: 600;">Loading stage...</span>
+    </div>
+    <iframe id="subBrowserIframe" class="sub-browser" title="Resonance Sub-Browser"></iframe>
+  </main>
+
+  <!-- =========================================================================
+       3. PARENT OVERLAY DRAWER
+       ========================================================================= -->
+  <div id="drawerBackdrop" class="drawer-backdrop"></div>
+  <aside id="resonanceDrawer" class="drawer-panel" aria-label="Resonance Drawer">
+    <div class="drawer-header">
+      <div class="drawer-title">
+        <span class="brand-led"></span>
+        <span>Resonance Shell Controls</span>
+      </div>
+      <button id="closeDrawerBtn" class="deck-icon-btn" title="Close Drawer">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+
+    <div class="drawer-body">
+      <!-- 1. Module Switcher -->
+      <section class="drawer-section">
+        <span class="section-label">Hardware Stage Switcher</span>
+
+        <div class="mod-card active" data-module="soundboard" onclick="window.shell.loadModule('soundboard')">
+          <div class="mod-card-left">
+            <div class="mod-card-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            </div>
+            <div class="mod-card-meta">
+              <span class="mod-card-title">Soundboard Stage</span>
+              <span class="mod-card-sub">Tactile MPC FX grid &amp; live trigger deck</span>
+            </div>
+          </div>
+          <span class="port-pill">:8440/sb</span>
+        </div>
+
+        <div class="mod-card" data-module="videology" onclick="window.shell.loadModule('videology')">
+          <div class="mod-card-left">
+            <div class="mod-card-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+            </div>
+            <div class="mod-card-meta">
+              <span class="mod-card-title">Videology Extractor</span>
+              <span class="mod-card-sub">YouTube clipper, canonical cache &amp; FFmpeg</span>
+            </div>
+          </div>
+          <span class="port-pill">:8445</span>
+        </div>
+
+        <div class="mod-card" data-module="agent" onclick="window.shell.loadModule('agent')">
+          <div class="mod-card-left">
+            <div class="mod-card-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="M2 12h2"/><path d="M20 12h2"/></svg>
+            </div>
+            <div class="mod-card-meta">
+              <span class="mod-card-title">Agent Settings</span>
+              <span class="mod-card-sub">Voice profiles, LLM brain &amp; audio ear</span>
+            </div>
+          </div>
+          <span class="port-pill">:8444</span>
+        </div>
+
+        <div class="mod-card" data-module="bot" onclick="window.shell.loadModule('bot')">
+          <div class="mod-card-left">
+            <div class="mod-card-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            </div>
+            <div class="mod-card-meta">
+              <span class="mod-card-title">Discord Bot Gateway</span>
+              <span class="mod-card-sub">VC status, webhooks &amp; audio mixing</span>
+            </div>
+          </div>
+          <span class="port-pill">:8443</span>
+        </div>
+      </section>
+
+      <!-- 2. Stack Telemetry & Controls -->
+      <section class="drawer-section">
+        <span class="section-label">Backend Telemetry &amp; Controls</span>
+        <div class="telemetry-row">
+          <div class="telemetry-mini-card">
+            <div class="mini-card-head">
+              <span>Discord Bot</span>
+              <span class="port-pill" style="font-size: 9px;">8443</span>
+            </div>
+            <span id="drawerBotVal" class="mini-card-value">CHECKING</span>
+            <span id="drawerBotSub" class="mini-card-sub">--</span>
+          </div>
+
+          <div class="telemetry-mini-card">
+            <div class="mini-card-head">
+              <span>Agent AI</span>
+              <span class="port-pill" style="font-size: 9px;">8444</span>
+            </div>
+            <span id="drawerAgentVal" class="mini-card-value">CHECKING</span>
+            <span id="drawerAgentSub" class="mini-card-sub">--</span>
+          </div>
+
+          <div class="telemetry-mini-card">
+            <div class="mini-card-head">
+              <span>Videology</span>
+              <span class="port-pill" style="font-size: 9px;">8445</span>
+            </div>
+            <span id="drawerVideoVal" class="mini-card-value">CHECKING</span>
+            <span id="drawerVideoSub" class="mini-card-sub">--</span>
+          </div>
+        </div>
+
+        <div style="display: flex; gap: 8px; margin-top: 4px;">
+          <button id="btnResyncBridges" class="btn-block" title="Re-broadcast theme and endpoints down to active iframe">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            <span>Sync Bridges</span>
+          </button>
+          <button id="btnReloadStage" class="btn-block" title="Hard reload the iframe contents">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+            <span>Reload Stage</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 3. Global Theme & Palette Picker -->
+      <section class="drawer-section">
+        <span class="section-label">Global Theme &amp; Palette Broadcaster</span>
+        
+        <div class="preset-grid">
+          <div class="preset-chip active" data-preset="emerald" onclick="window.themeManager.setPreset('emerald')">
+            <div class="preset-dots">
+              <span class="preset-dot" style="background: #10B981;"></span>
+              <span class="preset-dot" style="background: #111316;"></span>
+            </div>
+            <span class="preset-name">Obsidian</span>
+          </div>
+
+          <div class="preset-chip" data-preset="cyberpunk" onclick="window.themeManager.setPreset('cyberpunk')">
+            <div class="preset-dots">
+              <span class="preset-dot" style="background: #f59e0b;"></span>
+              <span class="preset-dot" style="background: #1f1c15;"></span>
+            </div>
+            <span class="preset-name">Cyberpunk</span>
+          </div>
+
+          <div class="preset-chip" data-preset="midnight" onclick="window.themeManager.setPreset('midnight')">
+            <div class="preset-dots">
+              <span class="preset-dot" style="background: #a855f7;"></span>
+              <span class="preset-dot" style="background: #1c1833;"></span>
+            </div>
+            <span class="preset-name">Midnight</span>
+          </div>
+
+          <div class="preset-chip" data-preset="ocean" onclick="window.themeManager.setPreset('ocean')">
+            <div class="preset-dots">
+              <span class="preset-dot" style="background: #38bdf8;"></span>
+              <span class="preset-dot" style="background: #121f33;"></span>
+            </div>
+            <span class="preset-name">Ocean</span>
+          </div>
+
+          <div class="preset-chip" data-preset="crimson" onclick="window.themeManager.setPreset('crimson')">
+            <div class="preset-dots">
+              <span class="preset-dot" style="background: #f43f5e;"></span>
+              <span class="preset-dot" style="background: #261518;"></span>
+            </div>
+            <span class="preset-name">Crimson</span>
+          </div>
+
+          <div class="preset-chip" data-preset="slate" onclick="window.themeManager.setPreset('slate')">
+            <div class="preset-dots">
+              <span class="preset-dot" style="background: #94a3b8;"></span>
+              <span class="preset-dot" style="background: #334155;"></span>
+            </div>
+            <span class="preset-name">Slate</span>
+          </div>
+        </div>
+
+        <!-- Token Quick Color Pickers -->
+        <div style="background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px; margin-top: 6px;">
+          <div class="token-row">
+            <span>Brand Highlight (<code>--brand</code>)</span>
+            <div class="token-picker-wrap">
+              <input type="color" id="pickerBrand" value="#10B981" oninput="window.themeManager.setToken('--brand', this.value)">
+            </div>
+          </div>
+          <div class="token-row">
+            <span>Card Surface (<code>--bg-card</code>)</span>
+            <div class="token-picker-wrap">
+              <input type="color" id="pickerCard" value="#181A1F" oninput="window.themeManager.setToken('--bg-card', this.value)">
+            </div>
+          </div>
+          <div class="token-row">
+            <span>Base Background (<code>--bg-base</code>)</span>
+            <div class="token-picker-wrap">
+              <input type="color" id="pickerBase" value="#070809" oninput="window.themeManager.setToken('--bg-base', this.value)">
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Execution Mode & Endpoints Configuration -->
+      <section class="drawer-section">
+        <span class="section-label">Execution Mode &amp; Gateway URLs</span>
+
+        <div class="mode-switch-card">
+          <div class="mode-switch-row">
+            <button type="button" id="btnModeLocal" class="mode-btn active">Local Stack</button>
+            <button type="button" id="btnModeRemote" class="mode-btn">Remote Server</button>
+          </div>
+          <p id="modeDescriptionText" class="mode-hint">
+            Uses the local Resonance stack services.
+          </p>
+
+          <div id="remoteServerBox" class="remote-box" style="display: none;">
+            <label for="remoteServerUrl" style="font-size: 11px; color: var(--text-muted);">
+              Remote Shell URL (single port :8440)
+            </label>
+            <div class="remote-input-row">
+              <input type="text" id="remoteServerUrl" placeholder="http://192.168.1.50:8440" class="hex-input" style="flex: 1;">
+              <button type="button" id="btnConnectRemote" class="btn-inline">Connect</button>
+            </div>
+          </div>
+
+          <div id="gatewayInfoBox" class="gateway-info-box" style="display: none;">
+            <div class="gateway-info-row">
+              <span id="gatewayModeLabel" class="gateway-mono">Gateway: --</span>
+              <span id="gatewayRuntimeBadges" class="gateway-mono">--</span>
+            </div>
+            <div id="gatewayDenoRow" class="gateway-deno-row" style="display: none;">
+              <span class="gateway-mono">YouTube JS runtime (Deno) not installed</span>
+              <button type="button" id="btnInstallDeno" class="btn-inline">Fetch Deno</button>
+            </div>
+          </div>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 8px;">
+          <div>
+            <label style="font-size: 11px; color: var(--text-muted);">Discord Bot Base URL (:8443)</label>
+            <input type="text" id="endpointBot" value="http://127.0.0.1:8443" class="hex-input" style="width: 100%; margin-top: 4px;">
+          </div>
+          <div>
+            <label style="font-size: 11px; color: var(--text-muted);">Agent Base URL (:8444)</label>
+            <input type="text" id="endpointAgent" value="http://127.0.0.1:8444" class="hex-input" style="width: 100%; margin-top: 4px;">
+          </div>
+          <div>
+            <label style="font-size: 11px; color: var(--text-muted);">Videology Base URL (:8445)</label>
+            <input type="text" id="endpointVideology" value="http://127.0.0.1:8445" class="hex-input" style="width: 100%; margin-top: 4px;">
+          </div>
+          <button class="btn-block" style="margin-top: 4px;" onclick="window.orchestrator.saveEndpoints({ bot: document.getElementById('endpointBot').value.trim(), agent: document.getElementById('endpointAgent').value.trim(), videology: document.getElementById('endpointVideology').value.trim() })">
+            Save Custom Endpoints
+          </button>
+        </div>
+      </section>
+    </div>
+
+    <footer class="drawer-footer">
+      <div class="drawer-footer-top">
+        <div class="drawer-footer-brand">
+          <span class="brand-led drawer-footer-led"></span>
+          <span class="drawer-footer-name">RESONANCE</span>
+          <button type="button" id="drawerVersionPill" class="port-pill port-pill-btn" title="View Version Changelog">v1.3.0</button>
+        </div>
+        <button type="button" id="openAboutBtn" class="drawer-about-btn" title="About Resonance &amp; Credits">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          <span>About</span>
+        </button>
+      </div>
+      <div class="drawer-footer-credits">
+        <span>Engineered &amp; Designed by <strong>j05hau</strong></span>
+        <span class="credit-sep">•</span>
+        <span>Developed by <strong>Gemini 4 Hydrogen</strong></span>
+      </div>
+    </footer>
+  </aside>
+
+  <!-- =========================================================================
+       4. ABOUT RESONANCE & VERSION HISTORY MODAL
+       ========================================================================= -->
+  <div id="aboutModalBackdrop" class="about-backdrop" aria-hidden="true">
+    <div id="aboutModal" class="about-modal" role="dialog" aria-modal="true" aria-labelledby="aboutModalTitle">
+      <div class="about-modal-header">
+        <div class="about-brand-lockup">
+          <span class="brand-led"></span>
+          <div>
+            <div class="about-title-row">
+              <h2 id="aboutModalTitle" class="about-title">RESONANCE</h2>
+              <span id="aboutModalVersionPill" class="port-pill">v1.3.0</span>
+            </div>
+            <p class="about-subtitle">Agentic Discord Soundboard &amp; Voice Deck</p>
+          </div>
+        </div>
+        <button type="button" id="closeAboutBtn" class="deck-icon-btn" title="Close About">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="about-tab-bar" role="tablist" aria-label="About Resonance sections">
+        <button type="button" class="about-tab-btn active" role="tab" aria-selected="true" data-about-tab="about">
+          <span>About</span>
+        </button>
+        <button type="button" class="about-tab-btn" role="tab" aria-selected="false" data-about-tab="changelog">
+          <span>Changelog</span>
+          <span id="changelogCountBadge" class="about-tab-count">4</span>
+        </button>
+      </div>
+
+      <div class="about-modal-body">
+        <!-- Tab 1: About & Credits -->
+        <div id="aboutTabPanel" class="about-tab-panel active" data-about-panel="about">
+          <blockquote class="about-tagline">
+            &ldquo;Play your soundboard for you and do it in style, with the bells and whistles you need to survive the apocalypse.&rdquo;
+          </blockquote>
+
+          <div class="about-plaque">
+            <div class="about-plaque-row">
+              <span class="about-plaque-key">Engineer &amp; Designer</span>
+              <span class="about-plaque-val about-highlight">j05hau</span>
+            </div>
+            <div class="about-plaque-row">
+              <span class="about-plaque-key">Developer</span>
+              <span class="about-plaque-val about-highlight">Gemini 4 Hydrogen</span>
+            </div>
+            <div class="about-plaque-row">
+              <span class="about-plaque-key">Craft &amp; Origin</span>
+              <span class="about-plaque-val">100% Vibe-Coded • Est. 2026</span>
+            </div>
+            <div class="about-plaque-row">
+              <span class="about-plaque-key">Control Plane</span>
+              <span class="about-plaque-val">Single-Port Shell Gateway (:8440)</span>
+            </div>
+          </div>
+
+          <div class="about-stack-section">
+            <span class="section-label">System Architecture</span>
+            <div class="about-stack-grid">
+              <div class="about-stack-card">
+                <div class="mini-card-head">
+                  <span>Soundboard</span>
+                  <span class="port-pill">Static</span>
+                </div>
+                <span class="about-stack-desc">Web Audio + IndexedDB tactile MPC trigger deck</span>
+              </div>
+              <div class="about-stack-card">
+                <div class="mini-card-head">
+                  <span>Discord Bot</span>
+                  <span class="port-pill">:8443</span>
+                </div>
+                <span class="about-stack-desc">DAVE E2EE voice receive, 48kHz mixer &amp; stream relay</span>
+              </div>
+              <div class="about-stack-card">
+                <div class="mini-card-head">
+                  <span>Agent Brain</span>
+                  <span class="port-pill">:8444</span>
+                </div>
+                <span class="about-stack-desc">Silero VAD, multi-provider LLM/STT/TTS &amp; Auto-SFX DJ</span>
+              </div>
+              <div class="about-stack-card">
+                <div class="mini-card-head">
+                  <span>Videology</span>
+                  <span class="port-pill">:8445</span>
+                </div>
+                <span class="about-stack-desc">yt-dlp + FFmpeg clipper with canonical ID cache</span>
+              </div>
+            </div>
+          </div>
+
+          <p class="about-colophon">
+            Created as an independent collaboration between human direction and AI craft—turning a classic soundboard into a living, voice-interactive companion for Discord.
+          </p>
+        </div>
+
+        <!-- Tab 2: Version Changelog -->
+        <div id="changelogTabPanel" class="about-tab-panel" data-about-panel="changelog">
+          <div class="changelog-toolbar">
+            <input type="search" id="changelogFilterInput" class="hex-input changelog-search" placeholder="Search updates, modules, commands..." aria-label="Filter changelog">
+            <div id="changelogVersionFilters" class="changelog-version-chips"></div>
+          </div>
+          <div id="changelogTimeline" class="changelog-timeline"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shell Scripts -->
+  <script src="/modules/bot/web/js/browser-audio.js?v=2"></script>
+  <script src="js/themes.js?v=5"></script>
+  <script src="js/orchestrator.js?v=9"></script>
+  <script src="js/changelog.js?v=1"></script>
+  <script src="js/shell.js?v=11"></script>
+</body>
+</html>

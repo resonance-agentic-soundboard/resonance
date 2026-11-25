@@ -1,0 +1,225 @@
+import importlib.util
+import io
+import os
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+HAS_FASTAPI = importlib.util.find_spec("fastapi") is not None
+HAS_HTTPX = importlib.util.find_spec("httpx") is not None
+HAS_WEBSOCKETS = importlib.util.find_spec("websockets") is not None
+HAS_PYDANTIC = importlib.util.find_spec("pydantic") is not None
+HAS_UVICORN = importlib.util.find_spec("uvicorn") is not None
+
+
+class TestResonancePaths(unittest.TestCase):
+    def test_resolve_data_root_precedence(self) -> None:
+        from resonance.paths import ServiceDirs, resolve_data_root
+
+        with tempfile.TemporaryDirectory() as tmp:
+            explicit = Path(tmp) / "custom_data"
+            self.assertEqual(resolve_data_root(str(explicit), app_mode="cli"), explicit.resolve())
+
+            env_dir = Path(tmp) / "env_data"
+            with patch.dict(os.environ, {"RESONANCE_DATA_DIR": str(env_dir)}, clear=False):
+                self.assertEqual(resolve_data_root(None, app_mode="desktop"), env_dir.resolve())
+
+            dirs = ServiceDirs.from_root(explicit)
+            dirs.ensure_all()
+            self.assertTrue(dirs.bot.is_dir())
+            self.assertTrue(dirs.agent.is_dir())
+            self.assertTrue(dirs.videology.is_dir())
+            self.assertTrue(dirs.runtimes_bin.is_dir())
+            self.assertTrue(dirs.hf_cache.is_dir())
+            self.assertEqual(dirs.desktop_config, explicit.resolve() / "desktop_config.json")
+
+
+class TestResonanceRuntimes(unittest.TestCase):
+    def test_prepare_bundled_env_and_opus_detection(self) -> None:
+        from resonance.runtimes import deno_asset_for_platform, find_js_runtime, find_opus, prepare_bundled_env
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rt_bin = root / "runtimes" / "bin"
+            rt_bin.mkdir(parents=True, exist_ok=True)
+            fake_opus = root / "libopus.so.0"
+            fake_opus.write_bytes(b"ELF")
+
+            deno_name = "deno.exe" if sys.platform == "win32" else "deno"
+            fake_deno = rt_bin / deno_name
+            fake_deno.write_bytes(b"deno")
+
+            with patch.dict(os.environ, {"RESONANCE_OPUS_PATH": str(fake_opus)}, clear=False):
+                out = prepare_bundled_env(data_root=root)
+                self.assertEqual(out["RESONANCE_OPUS_PATH"], str(fake_opus))
+                self.assertIn(str(rt_bin), out["PATH"])
+                self.assertEqual(find_opus(), str(fake_opus))
+
+            js = find_js_runtime(data_root=root)
+            self.assertIsNotNone(js)
+            self.assertEqual(js[0], "deno")
+            self.assertEqual(js[1], str(fake_deno))
+
+        asset, binary = deno_asset_for_platform()
+        self.assertTrue(asset.endswith(".zip"))
+        self.assertTrue(binary.startswith("deno"))
+
+
+class TestResonanceSupervisorAndParsers(unittest.TestCase):
+    def test_supervisor_log_and_worker_cmd(self) -> None:
+        from resonance.paths import ServiceDirs
+        from resonance.supervisor import ResonanceSupervisor
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dirs = ServiceDirs.from_root(Path(tmp))
+            sup = ResonanceSupervisor(
+                dirs=dirs,
+                bot_port=9101,
+                agent_port=9102,
+                videology_port=9103,
+                app_mode="cli",
+                use_color=False,
+            )
+            cmd = sup._build_worker_cmd(sup.workers["bot"])
+            self.assertIn("--worker", cmd)
+            self.assertIn("bot", cmd)
+            self.assertIn("9101", cmd)
+            self.assertIn("--app-mode", cmd)
+            self.assertIn("cli", cmd)
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                sup.log("AGENT", "Ready for voice input")
+            line = buf.getvalue()
+            self.assertIn("[AGENT    ]", line)
+            self.assertIn("Ready for voice input", line)
+
+    @unittest.skipUnless(HAS_FASTAPI and HAS_HTTPX and HAS_WEBSOCKETS and HAS_UVICORN, "server stack deps required")
+    def test_cli_and_desktop_parsers(self) -> None:
+        from resonance.cli import build_parser
+        from resonance.desktop import build_desktop_parser
+
+        cli_args = build_parser().parse_args(["--host", "127.0.0.1", "--port", "9000", "--no-agent"])
+        self.assertEqual(cli_args.host, "127.0.0.1")
+        self.assertEqual(cli_args.port, 9000)
+        self.assertTrue(cli_args.no_agent)
+        self.assertFalse(cli_args.no_bot)
+
+        desk_args = build_desktop_parser().parse_args(["--remote", "http://10.0.0.5:8440", "--no-tray"])
+        self.assertEqual(desk_args.remote, "http://10.0.0.5:8440")
+        self.assertTrue(desk_args.no_tray)
+
+
+@unittest.skipUnless(HAS_PYDANTIC, "pydantic required for videology_app.extractor")
+class TestVideologyJsRuntimeCommand(unittest.TestCase):
+    def test_build_ytdlp_cmd_includes_js_runtime(self) -> None:
+        vid_root = REPO_ROOT / "modules" / "videology"
+        if str(vid_root) not in sys.path:
+            sys.path.insert(0, str(vid_root))
+        from videology_app import extractor
+
+        with patch.object(extractor, "_resolve_ytdlp_js_runtime", return_value=("deno", "/tmp/deno")):
+            cmd = extractor.build_ytdlp_cmd("--dump-json", "https://example.com")
+            self.assertEqual(cmd[:3], ["yt-dlp", "--js-runtimes", "deno:/tmp/deno"])
+            self.assertEqual(cmd[3:], ["--dump-json", "https://example.com"])
+
+
+@unittest.skipUnless(
+    HAS_FASTAPI and HAS_HTTPX and HAS_WEBSOCKETS and HAS_PYDANTIC,
+    "gateway deps (fastapi, httpx, websockets, pydantic) required",
+)
+class TestGatewayRoutes(unittest.TestCase):
+    def test_gateway_routes_and_shell_status(self) -> None:
+        from resonance.gateway import create_gateway_app
+        from resonance.paths import ServiceDirs
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dirs = ServiceDirs.from_root(Path(tmp))
+            dirs.ensure_all()
+            app = create_gateway_app(dirs=dirs, app_mode="desktop")
+            paths = {getattr(r, "path", None) for r in app.routes}
+            expected = {
+                "/api/shell/status",
+                "/api/shell/mode",
+                "/api/shell/runtimes/deno",
+                "/proxy/{service}/{subpath:path}",
+                "/api/bot/{subpath:path}",
+                "/api/agent/{subpath:path}",
+                "/api/videology/{subpath:path}",
+                "/ws/{subpath:path}",
+            }
+            self.assertTrue(expected.issubset(paths), f"Missing gateway routes: {expected - paths}")
+
+
+class TestDockerHttpsGateway(unittest.TestCase):
+    def test_nginx_conf_tls_and_proxy_routes(self) -> None:
+        nginx_conf = (REPO_ROOT / "web" / "nginx.conf").read_text(encoding="utf-8")
+        self.assertIn("listen 443 ssl;", nginx_conf)
+        self.assertIn("ssl_certificate     /etc/nginx/certs/resonance.crt;", nginx_conf)
+        self.assertIn("ssl_certificate_key /etc/nginx/certs/resonance.key;", nginx_conf)
+        self.assertIn("error_page 497 =301 https://$http_host$request_uri;", nginx_conf)
+        self.assertIn("location = /api/shell/status", nginx_conf)
+        self.assertIn('"appMode":"docker"', nginx_conf)
+        self.assertIn("location /proxy/bot/", nginx_conf)
+        self.assertIn("location /proxy/agent/", nginx_conf)
+        self.assertIn("location /proxy/videology/", nginx_conf)
+
+    def test_compose_and_entrypoint_tls_wiring(self) -> None:
+        compose = (REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+        self.assertIn("context: ./web", compose)
+        self.assertIn('"${WEB_PORT:-8440}:443"', compose)
+        self.assertIn("./data/certs:/etc/nginx/certs", compose)
+        self.assertIn("TLS_HOSTS=${TLS_HOSTS:-}", compose)
+
+        entrypoint = REPO_ROOT / "web" / "docker-entrypoint.sh"
+        self.assertTrue(entrypoint.is_file())
+        content = entrypoint.read_text(encoding="utf-8")
+        self.assertIn("subjectAltName = @alt_names", content)
+        self.assertIn("chmod 600", content)
+
+
+class TestPackagingAndReleaseConfig(unittest.TestCase):
+    def test_gitmodules_uses_relative_urls(self) -> None:
+        from packaging.release_check import EXPECTED_SUBMODULES, parse_gitmodules, validate_gitmodules
+
+        gitmodules_path = REPO_ROOT / ".gitmodules"
+        entries = parse_gitmodules(gitmodules_path)
+        self.assertEqual(entries, EXPECTED_SUBMODULES)
+        self.assertEqual(validate_gitmodules(gitmodules_path), [])
+
+    def test_build_version_normalization_and_staged_info_plist(self) -> None:
+        import plistlib
+        from packaging.build import _prepare_staged_info_plist, normalize_version
+        from resonance import __version__
+
+        self.assertEqual(normalize_version("v1.4.2"), "1.4.2")
+        self.assertEqual(normalize_version("V2.0.0-rc1"), "2.0.0-rc1")
+        self.assertEqual(normalize_version("  1.3.5 "), "1.3.5")
+        self.assertEqual(normalize_version(""), __version__)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            staged = _prepare_staged_info_plist("1.9.0-beta1", Path(tmp))
+            self.assertTrue(staged.is_file())
+            with open(staged, "rb") as f:
+                plist_data = plistlib.load(f)
+            self.assertEqual(plist_data["CFBundleShortVersionString"], "1.9.0-beta1")
+            self.assertEqual(plist_data["CFBundleVersion"], "1.9.0-beta1")
+
+    def test_workflow_defines_dual_macos_and_release_job(self) -> None:
+        wf = (REPO_ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
+        self.assertIn("macos-latest", wf)
+        self.assertIn("macos-15-intel", wf)
+        self.assertIn("secrets.SUBMODULE_TOKEN || github.token", wf)
+        self.assertIn("softprops/action-gh-release@v2", wf)
+        self.assertIn("SHA256SUMS.txt", wf)
+
+
+if __name__ == "__main__":
+    unittest.main()

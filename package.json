@@ -1,0 +1,13 @@
+{
+  "name": "resonance-unified-stack",
+  "version": "1.3.0",
+  "private": true,
+  "type": "module",
+  "description": "Resonance Unified Web Shell & Multi-Target Packaging Control Plane",
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs",
+    "build": "node --check server.mjs && node --check web/js/orchestrator.js && node --check web/js/shell.js",
+    "lint": "node --check server.mjs && node --check web/js/orchestrator.js && node --check web/js/shell.js && node --check modules/bot/web/js/config_panel.js && node --check modules/bot/web/js/guilds.js && node --check modules/bot/web/js/soundboard_panel.js && node --check modules/bot/web/js/app.js && node --check modules/soundboard/js/bot_relay.js && node --check modules/soundboard/js/profiles_drawer.js && node --check modules/soundboard/js/app.js && node --check modules/soundboard/js/sound_modals.js && node --check modules/soundboard/js/upload_modal.js && node --check modules/soundboard/js/transfer_modal.js && node --check modules/agent/web/js/state.js"
+  }
+}
