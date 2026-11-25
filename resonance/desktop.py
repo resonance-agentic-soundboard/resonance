@@ -8,17 +8,18 @@ import time
 import traceback
 import urllib.request
 import webbrowser
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-import uvicorn
+if __package__ in (None, ""):
+    _repo_root = str(Path(__file__).resolve().parent.parent)
+    if _repo_root not in sys.path:
+        sys.path.insert(0, _repo_root)
 
-from . import __version__
-from .gateway import _load_desktop_prefs, create_gateway_app
-from .logging_setup import setup_desktop_logging
-from .paths import ServiceDirs, is_frozen, resolve_data_root
-from .runtimes import get_runtime_status, prepare_bundled_env
-from .supervisor import ResonanceSupervisor
-from .workers import run_worker
+from resonance import __version__
+from resonance.logging_setup import append_log_line, setup_desktop_logging
+from resonance.paths import ServiceDirs, is_frozen, resolve_data_root
+from resonance.runtimes import get_runtime_status, prepare_bundled_env
 
 
 def _pick_port(preferred: int) -> int:
@@ -108,6 +109,8 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     # Support multicall worker dispatch inside the frozen desktop executable
     if args.worker:
+        from resonance.workers import run_worker
+
         return run_worker(
             args.worker,
             host="127.0.0.1",
@@ -125,6 +128,25 @@ def main(argv: Optional[List[str]] = None) -> int:
     dirs.ensure_all()
     log_path = setup_desktop_logging(dirs.logs)
     prepare_bundled_env(data_root=dirs.root)
+
+    try:
+        return _run_desktop_app(args, dirs, log_path)
+    except Exception:
+        tb = traceback.format_exc()
+        append_log_line(log_path, f"FATAL DESKTOP STARTUP ERROR:\n{tb}")
+        try:
+            sys.stderr.write(f"FATAL DESKTOP STARTUP ERROR:\n{tb}\n")
+            sys.stderr.flush()
+        except Exception:
+            pass
+        return 1
+
+
+def _run_desktop_app(args: argparse.Namespace, dirs: ServiceDirs, log_path: Path) -> int:
+    import uvicorn
+
+    from resonance.gateway import _load_desktop_prefs, create_gateway_app
+    from resonance.supervisor import ResonanceSupervisor
 
     if args.remote:
         prefs = _load_desktop_prefs(dirs)

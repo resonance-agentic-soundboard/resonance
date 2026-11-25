@@ -9,12 +9,17 @@ from typing import List, Optional
 
 import uvicorn
 
-from . import __version__
-from .gateway import create_gateway_app
-from .paths import ServiceDirs, resolve_data_root
-from .runtimes import get_runtime_status, prepare_bundled_env
-from .supervisor import ResonanceSupervisor
-from .workers import run_worker
+if __package__ in (None, ""):
+    _repo_root = str(Path(__file__).resolve().parent.parent)
+    if _repo_root not in sys.path:
+        sys.path.insert(0, _repo_root)
+
+from resonance import __version__
+from resonance.gateway import create_gateway_app
+from resonance.paths import ServiceDirs, resolve_data_root
+from resonance.runtimes import get_runtime_status, prepare_bundled_env
+from resonance.supervisor import ResonanceSupervisor
+from resonance.workers import run_worker
 
 
 def _print_banner(

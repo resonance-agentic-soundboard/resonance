@@ -165,6 +165,22 @@ jobs:
           python packaging/build.py "${ARGS[@]}"
           ls -lh dist/artifacts/
 
+      - name: Smoke-test frozen executables (--help)
+        shell: bash
+        run: |
+          if [ -x "dist/resonance-server/resonance-server" ]; then
+            ./dist/resonance-server/resonance-server --help
+          elif [ -f "dist/resonance-server/resonance-server.exe" ]; then
+            ./dist/resonance-server/resonance-server.exe --help
+          fi
+          if [ -x "dist/Resonance.app/Contents/MacOS/Resonance" ]; then
+            ./dist/Resonance.app/Contents/MacOS/Resonance --help
+          elif [ -x "dist/Resonance/Resonance" ]; then
+            ./dist/Resonance/Resonance --help
+          elif [ -f "dist/Resonance/Resonance.exe" ]; then
+            ./dist/Resonance/Resonance.exe --help
+          fi
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v6
         with:

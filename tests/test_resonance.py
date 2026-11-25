@@ -168,6 +168,27 @@ class TestResonanceSupervisorAndParsers(unittest.TestCase):
         self.assertTrue(_should_use_pystray(False, platform_name="linux"))
         self.assertFalse(_should_use_pystray(True, platform_name="win32"))
 
+    def test_pyinstaller_entry_scripts_avoid_relative_imports(self) -> None:
+        import subprocess
+
+        for rel_path in ("resonance/desktop.py", "resonance/cli.py"):
+            source = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+            for line in source.splitlines():
+                stripped = line.strip()
+                self.assertFalse(
+                    stripped.startswith("from ."),
+                    f"{rel_path} must use absolute imports for PyInstaller __main__ compatibility: {stripped}",
+                )
+
+        proc = subprocess.run(
+            [sys.executable, str(REPO_ROOT / "resonance" / "desktop.py"), "--help"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"desktop.py --help failed: {proc.stderr}")
+        self.assertIn("Resonance Standalone Desktop App", proc.stdout)
+
 
 @unittest.skipUnless(HAS_PYDANTIC, "pydantic required for videology_app.extractor")
 class TestVideologyJsRuntimeCommand(unittest.TestCase):
