@@ -153,12 +153,16 @@ coll = COLLECT(
 )
 
 if TARGET == "desktop" and sys.platform == "darwin":
+    import plistlib
+
     info_plist_path = os.getenv("RESONANCE_INFO_PLIST", "").strip() or str(
         ROOT / "packaging" / "macos" / "Info.plist"
     )
+    with open(info_plist_path, "rb") as _plist_f:
+        info_plist_data = plistlib.load(_plist_f)
     app = BUNDLE(
         coll,
         name="Resonance.app",
         bundle_identifier="io.resonance.desktop",
-        info_plist=info_plist_path,
+        info_plist=info_plist_data,
     )
