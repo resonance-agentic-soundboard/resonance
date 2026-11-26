@@ -51,6 +51,22 @@ if (ROOT / "modules/bot/bot.py").is_file():
 _add_tree("modules/agent/app", "modules/agent/app")
 _add_tree("modules/videology/videology_app", "modules/videology/videology_app")
 
+# Bundled application icon assets (used by tray, window, and OS bundle metadata)
+icon_png = ROOT / "packaging" / "icons" / "resonance.png"
+icon_ico = ROOT / "packaging" / "icons" / "resonance.ico"
+icon_icns = ROOT / "packaging" / "icons" / "resonance.icns"
+if icon_png.is_file():
+    datas.append((str(icon_png), "packaging/icons"))
+
+if sys.platform == "darwin" and icon_icns.is_file():
+    exe_icon = str(icon_icns)
+elif sys.platform == "win32" and icon_ico.is_file():
+    exe_icon = str(icon_ico)
+elif icon_png.is_file():
+    exe_icon = str(icon_png)
+else:
+    exe_icon = None
+
 # Stage bundled FFmpeg / FFprobe / libopus binaries if provided
 if BIN_STAGE_DIR and Path(BIN_STAGE_DIR).is_dir():
     for bin_file in Path(BIN_STAGE_DIR).iterdir():
@@ -145,6 +161,7 @@ exe = EXE(
     strip=False,
     upx=False,
     console=is_console,
+    icon=exe_icon,
 )
 
 coll = COLLECT(
@@ -168,6 +185,7 @@ if TARGET == "desktop" and sys.platform == "darwin":
     app = BUNDLE(
         coll,
         name="Resonance.app",
+        icon=exe_icon,
         bundle_identifier="io.resonance.desktop",
         info_plist=info_plist_data,
     )

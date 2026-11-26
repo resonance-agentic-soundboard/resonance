@@ -6,6 +6,8 @@
   <string>Resonance</string>
   <key>CFBundleExecutable</key>
   <string>Resonance</string>
+  <key>CFBundleIconFile</key>
+  <string>resonance.icns</string>
   <key>CFBundleIdentifier</key>
   <string>io.resonance.desktop</string>
   <key>CFBundleName</key>

@@ -305,8 +305,16 @@ class TestPackagingAndReleaseConfig(unittest.TestCase):
         with open(REPO_ROOT / "packaging" / "macos" / "Info.plist", "rb") as f:
             plist_data = plistlib.load(f)
         self.assertEqual(plist_data.get("CFBundleExecutable"), "Resonance")
+        self.assertEqual(plist_data.get("CFBundleIconFile"), "resonance.icns")
         ats = plist_data.get("NSAppTransportSecurity", {})
         self.assertTrue(ats.get("NSAllowsLocalNetworking"))
+
+        self.assertTrue((REPO_ROOT / "packaging" / "icons" / "resonance.png").is_file())
+        self.assertTrue((REPO_ROOT / "packaging" / "icons" / "resonance.ico").is_file())
+        icns_path = REPO_ROOT / "packaging" / "icons" / "resonance.icns"
+        self.assertTrue(icns_path.is_file())
+        self.assertEqual(icns_path.read_bytes()[:4], b"icns")
+        self.assertTrue((REPO_ROOT / "web" / "favicon.png").is_file())
 
         build_mod = _load_packaging_module("build")
         otool_sample = (

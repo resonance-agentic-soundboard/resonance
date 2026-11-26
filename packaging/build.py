@@ -12,11 +12,13 @@ import os
 import platform
 import plistlib
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
 import urllib.request
 import zipfile
+from io import BytesIO
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -460,6 +462,84 @@ def _package_target(target: str, dist_dir: Path, *, version: str) -> List[Path]:
     return produced
 
 
+def _sync_icon_assets(repo_root: Path = REPO_ROOT) -> None:
+    """
+    If packaging/icons/resonance.png is present and newer than derived icon assets
+    (or any derived asset is missing), regenerate resonance.ico, resonance.icns, and
+    web/favicon.png using Pillow.
+    """
+    icons_dir = repo_root / "packaging" / "icons"
+    master_png = icons_dir / "resonance.png"
+    if not master_png.is_file():
+        return
+
+    ico_path = icons_dir / "resonance.ico"
+    icns_path = icons_dir / "resonance.icns"
+    favicon_path = repo_root / "web" / "favicon.png"
+    master_mtime = master_png.stat().st_mtime
+
+    needs_regen = any(
+        not p.is_file() or p.stat().st_mtime < master_mtime
+        for p in (ico_path, icns_path, favicon_path)
+    )
+    if not needs_regen:
+        return
+
+    try:
+        from PIL import Image
+    except ImportError:
+        return
+
+    with Image.open(master_png) as raw_img:
+        base_img = raw_img.convert("RGBA")
+        if base_img.size != (1024, 1024):
+            side = max(base_img.size)
+            canvas = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+            canvas.paste(base_img, ((side - base_img.width) // 2, (side - base_img.height) // 2))
+            base_img = canvas.resize((1024, 1024), Image.Resampling.LANCZOS)
+
+        if not ico_path.is_file() or ico_path.stat().st_mtime < master_mtime:
+            base_img.save(
+                ico_path,
+                format="ICO",
+                sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
+            )
+
+        if not icns_path.is_file() or icns_path.stat().st_mtime < master_mtime:
+            icns_chunks = (
+                (b"icp4", 16),
+                (b"icp5", 32),
+                (b"icp6", 64),
+                (b"ic07", 128),
+                (b"ic08", 256),
+                (b"ic09", 512),
+                (b"ic10", 1024),
+                (b"ic11", 32),
+                (b"ic12", 64),
+                (b"ic13", 256),
+                (b"ic14", 512),
+            )
+            png_cache: Dict[int, bytes] = {}
+            body = bytearray()
+            for ostype, size in icns_chunks:
+                if size not in png_cache:
+                    buf = BytesIO()
+                    resized = base_img if size == 1024 else base_img.resize((size, size), Image.Resampling.LANCZOS)
+                    resized.save(buf, format="PNG")
+                    png_cache[size] = buf.getvalue()
+                payload = png_cache[size]
+                body.extend(ostype)
+                body.extend(struct.pack(">I", 8 + len(payload)))
+                body.extend(payload)
+            icns_path.write_bytes(b"icns" + struct.pack(">I", 8 + len(body)) + body)
+
+        if not favicon_path.is_file() or favicon_path.stat().st_mtime < master_mtime:
+            favicon_path.parent.mkdir(parents=True, exist_ok=True)
+            base_img.resize((128, 128), Image.Resampling.LANCZOS).save(favicon_path, format="PNG")
+
+    print("[icons] Synchronized resonance.ico, resonance.icns, and web/favicon.png from resonance.png")
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Build & package Resonance CLI Server and Desktop App")
     parser.add_argument("--target", choices=["server", "desktop", "all"], default="all")
@@ -471,6 +551,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     version = normalize_version(args.version)
     print(f"[build] Resonance packaging version={version} platform={_platform_arch_tag()}")
+    _sync_icon_assets()
 
     stage_dir = _stage_native_binaries(
         REPO_ROOT / "packaging" / ".staging" / "bin",

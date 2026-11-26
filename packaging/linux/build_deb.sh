@@ -39,15 +39,23 @@ exec /opt/resonance/Resonance "$@"
 EOF
   chmod 0755 "$PKG_ROOT/usr/bin/resonance"
 
-  mkdir -p "$PKG_ROOT/usr/share/applications" "$PKG_ROOT/usr/share/icons/hicolor/scalable/apps"
-  cat > "$PKG_ROOT/usr/share/icons/hicolor/scalable/apps/resonance.svg" <<'EOF'
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  ICON_PNG="${SCRIPT_DIR}/../icons/resonance.png"
+  if [[ -f "$ICON_PNG" ]]; then
+    mkdir -p "$PKG_ROOT/usr/share/icons/hicolor/512x512/apps"
+    cp "$ICON_PNG" "$PKG_ROOT/usr/share/icons/hicolor/512x512/apps/resonance.png"
+  else
+    mkdir -p "$PKG_ROOT/usr/share/icons/hicolor/scalable/apps"
+    cat > "$PKG_ROOT/usr/share/icons/hicolor/scalable/apps/resonance.svg" <<'EOF'
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <rect width="64" height="64" rx="14" fill="#111316"/>
   <circle cx="32" cy="32" r="22" fill="none" stroke="#10B981" stroke-width="5"/>
   <circle cx="32" cy="32" r="9" fill="#10B981"/>
 </svg>
 EOF
+  fi
 
+  mkdir -p "$PKG_ROOT/usr/share/applications"
   cat > "$PKG_ROOT/usr/share/applications/resonance.desktop" <<'EOF'
 [Desktop Entry]
 Name=Resonance

@@ -18,7 +18,7 @@ if __package__ in (None, ""):
 
 from resonance import __version__
 from resonance.logging_setup import append_log_line, setup_desktop_logging
-from resonance.paths import ServiceDirs, is_frozen, resolve_data_root
+from resonance.paths import ServiceDirs, get_resource_root, is_frozen, resolve_data_root
 from resonance.runtimes import get_runtime_status, prepare_bundled_env
 
 
@@ -45,8 +45,28 @@ def _wait_for_gateway(port: int, timeout: float = 15.0) -> bool:
     return False
 
 
+def _resolve_app_icon_path() -> Optional[Path]:
+    res_root = get_resource_root()
+    for rel in (
+        Path("packaging") / "icons" / "resonance.png",
+        Path("web") / "favicon.png",
+    ):
+        cand = res_root / rel
+        if cand.is_file():
+            return cand
+    return None
+
+
 def _create_tray_image():
     from PIL import Image, ImageDraw
+
+    icon_path = _resolve_app_icon_path()
+    if icon_path is not None:
+        try:
+            with Image.open(icon_path) as loaded:
+                return loaded.convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS)
+        except Exception:
+            pass
 
     size = 64
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
@@ -364,14 +384,22 @@ def _run_desktop_app(args: argparse.Namespace, dirs: ServiceDirs, log_path: Path
         threading.Thread(target=_start_tray, name="resonance-tray", daemon=True).start()
 
     native_menu = _build_macos_webview_menu(_open_browser, _stop_all_audio)
+    app_icon = _resolve_app_icon_path()
+    start_kwargs: Dict[str, Any] = {"debug": False}
+    if native_menu:
+        start_kwargs["menu"] = native_menu
+    if app_icon is not None:
+        start_kwargs["icon"] = str(app_icon)
+
     try:
-        if native_menu:
+        try:
+            webview.start(**start_kwargs)
+        except TypeError:
+            start_kwargs.pop("icon", None)
             try:
-                webview.start(debug=False, menu=native_menu)
+                webview.start(**start_kwargs)
             except TypeError:
                 webview.start(debug=False)
-        else:
-            webview.start(debug=False)
     except Exception as exc:
         supervisor.log("SHELL", f"pywebview event loop failed: {exc}\n{traceback.format_exc()}", is_err=True)
         return _run_browser_fallback("pywebview failed to start")
