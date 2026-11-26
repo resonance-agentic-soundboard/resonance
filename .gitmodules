@@ -1,12 +1,12 @@
 [submodule "modules/agent"]
 	path = modules/agent
-	url = https://github.com/resonance-agentic-soundboard/agent
+	url = git@github.com:resonance-agentic-soundboard/agent.git
 [submodule "modules/bot"]
 	path = modules/bot
-	url = https://github.com/resonance-agentic-soundboard/bot
+	url = git@github.com:resonance-agentic-soundboard/bot.git
 [submodule "modules/videology"]
 	path = modules/videology
-	url = https://github.com/resonance-agentic-soundboard/videology
+	url = git@github.com:resonance-agentic-soundboard/videology.git
 [submodule "modules/soundboard"]
 	path = modules/soundboard
-	url = https://github.com/resonance-agentic-soundboard/soundboard
+	url = git@github.com:resonance-agentic-soundboard/soundboard.git
