@@ -1,3 +1,5 @@
+<div align="center">
+
 # RESONANCE
 
 ### An agentic Discord soundboard, voice companion, and hardware-style audio deck.
